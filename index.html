@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Babbo Natale Segreto 2026</title>
+<style>
+  :root { --bg: #fffaf0; --fg: #1f2933; --accent: #c0392b; --card: #ffffff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14181f; --fg: #f3f4f6; --accent: #ef6b5b; --card: #1f2530; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    background: var(--bg); color: var(--fg); font-family: system-ui, sans-serif;
+  }
+  main {
+    width: min(92vw, 28rem); padding: 2rem; text-align: center;
+    background: var(--card); border-radius: 1rem; box-shadow: 0 8px 30px rgba(0, 0, 0, .15);
+  }
+  h1 { margin-top: 0; font-size: 1.6rem; }
+  button {
+    font: inherit; padding: .8rem 1.4rem; border: 0; border-radius: .6rem;
+    background: var(--accent); color: #fff; cursor: pointer;
+  }
+  button:disabled { opacity: .6; cursor: default; }
+  #name { font-size: 2rem; font-weight: 700; color: var(--accent); margin: .5rem 0; overflow-wrap: anywhere; }
+  .error { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>🎅 Babbo Natale Segreto 2026</h1>
+  <p id="status">Premi il pulsante per scoprire a chi devi fare il regalo.</p>
+  <button id="reveal" type="button">Scopri</button>
+  <p id="name" hidden></p>
+</main>
+
+<script src="blobs.js"></script>
+<script>
+const NONCE_LENGTH = 12;
+const $ = (id) => document.getElementById(id);
+
+// base64url (senza padding) -> Uint8Array
+function b64uToBytes(s) {
+  s = s.replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function reveal() {
+  const status = $('status');
+  const button = $('reveal');
+  const nameEl = $('name');
+  button.disabled = true;
+  status.classList.remove('error');
+  try {
+    if (!window.crypto || !crypto.subtle) {
+      throw new Error('crypto.subtle non disponibile: serve una connessione sicura (HTTPS o localhost).');
+    }
+    // Link: https://.../#id.chiave  (il fragment non viene mai inviato al server)
+    const hash = location.hash.slice(1);
+    const dot = hash.indexOf('.');
+    if (dot < 1) throw new Error('Link incompleto.');
+    const id = hash.slice(0, dot);
+    const keyBytes = b64uToBytes(hash.slice(dot + 1));
+
+    const blobB64 = (typeof BLOBS !== 'undefined') ? BLOBS[id] : undefined;
+    if (typeof blobB64 !== 'string') throw new Error('Id sconosciuto.');
+    const blob = b64uToBytes(blobB64);
+
+    const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['decrypt']);
+    const plain = new Uint8Array(await crypto.subtle.decrypt(
+      {
+        name: 'AES-GCM',
+        iv: blob.slice(0, NONCE_LENGTH),
+        additionalData: new TextEncoder().encode(id),   // stesso AAD usato dal generatore
+      },
+      key,
+      blob.slice(NONCE_LENGTH)                           // ciphertext || tag
+    ));
+
+    let end = plain.length;
+    while (end > 0 && plain[end - 1] === 0) end--;       // via il padding di zeri
+    nameEl.textContent = new TextDecoder().decode(plain.slice(0, end));
+    nameEl.hidden = false;
+    status.textContent = 'Devi fare il regalo a:';
+    button.hidden = true;
+  } catch (err) {
+    console.error(err);
+    status.textContent = 'Non riesco a decifrare: controlla di aver aperto il link per intero.';
+    status.classList.add('error');
+    button.disabled = false;
+  }
+}
+
+$('reveal').addEventListener('click', reveal);
+</script>
+</body>
+</html>
